@@ -1,0 +1,26 @@
+# gl-agh-bridge settings. After changing: /etc/init.d/gl-agh-bridge restart
+# Keep this file private: chmod 600 /etc/gl-agh-bridge.conf
+
+# Login for the app (NOT your router password). At least 12 characters.
+BRIDGE_USER=admin
+BRIDGE_PASSWORD=CHANGE_ME
+
+# Where the bridge listens. The LAN firewall zone on GL.iNet routers allows
+# this port from your home network; WAN and guest networks are blocked.
+LISTEN=0.0.0.0:3001
+
+# Where AdGuard Home's API is on the router. If 'gl-agh-bridge selftest'
+# suggests another address, put that here.
+ADGUARD_URL=http://127.0.0.1:3000
+
+# GL.iNet login. The bridge answers the router's login challenge with the
+# hash in /etc/shadow, so your router password is never stored here.
+ROUTER_USER=root
+RPC_URL=http://127.0.0.1/rpc
+SHADOW_FILE=/etc/shadow
+
+# info or debug (debug logs method, path and status; never tokens or passwords)
+LOG_LEVEL=info
+
+# How long an app login via /control/login stays valid (Basic auth needs none).
+SESSION_TTL_HOURS=720
