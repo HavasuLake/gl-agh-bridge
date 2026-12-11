@@ -1,11 +1,13 @@
 name: release
+# Create a release on GitHub (Releases > Draft a new release, tag e.g. v0.1.0).
+# This workflow then builds the router package and attaches it to the release.
 on:
-  push:
-    tags: ["v*"]
+  release:
+    types: [published]
 permissions:
   contents: write
 jobs:
-  release:
+  package:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,13 +16,11 @@ jobs:
           go-version: stable
       - name: Build package
         run: ./build.sh "${GITHUB_REF_NAME#v}"
-      - name: Publish release
+      - name: Attach to release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" \
+          gh release upload "$GITHUB_REF_NAME" --clobber \
             "dist/gl-agh-bridge-$V-aarch64.tar.gz" \
-            "dist/gl-agh-bridge-$V-aarch64/sha256sums.txt" \
-            --title "gl-agh-bridge $V" \
-            --notes "Package for aarch64 GL.iNet routers. See the README for installation."
+            "dist/gl-agh-bridge-$V-aarch64/sha256sums.txt"
