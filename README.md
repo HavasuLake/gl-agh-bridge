@@ -32,7 +32,7 @@ On GL.iNet routers AdGuard Home runs in "GL.iNet mode": it only accepts the admi
 
 ### Why `/etc/shadow`?
 
-The GL.iNet login is a challenge/response. The router sends `alg`, `salt` and `nonce`; the client computes `crypt(password, "$alg$salt$")` and sends back `md5(username:crypt:nonce)`. That `crypt` value is exactly the `root` entry in `/etc/shadow`. Because the bridge runs as root on the router, it can read that entry and never needs to know your password. If you change your router password, the bridge keeps working.
+The GL.iNet login is a challenge/response. The router sends `alg`, `salt` and `nonce`; the client computes `crypt(password, "$alg$salt$")` and sends back `md5(username:crypt:nonce)`, or `sha256(…)` when newer firmware adds `"hash-method": "sha256"` to the challenge. That `crypt` value is exactly the `root` entry in `/etc/shadow`. Because the bridge runs as root on the router, it can read that entry and never needs to know your password. If you change your router password, the bridge keeps working.
 
 ## Installation
 
@@ -40,13 +40,13 @@ Download `gl-agh-bridge-<version>-aarch64.tar.gz` from the [releases](../../rele
 
 ```sh
 # 1. Copy the package to the router (-O is needed for OpenWrt's SSH server)
-scp -O gl-agh-bridge-0.1.0-aarch64.tar.gz root@192.168.8.1:/tmp/
+scp -O gl-agh-bridge-0.1.1-aarch64.tar.gz root@192.168.8.1:/tmp/
 
 # 2. Log in to the router (password = your admin panel password)
 ssh root@192.168.8.1
 
 # 3. On the router: unpack and install
-cd /tmp && tar xzf gl-agh-bridge-0.1.0-aarch64.tar.gz && cd gl-agh-bridge-0.1.0-aarch64
+cd /tmp && tar xzf gl-agh-bridge-0.1.1-aarch64.tar.gz && cd gl-agh-bridge-0.1.1-aarch64
 sh install.sh
 ```
 
@@ -133,7 +133,7 @@ AdGuard Home itself is not touched.
 With Go 1.22 or newer:
 
 ```sh
-./build.sh 0.1.0      # runs the tests, then builds for arm64 into dist/
+./build.sh 0.1.1      # runs the tests, then builds for arm64 into dist/
 ```
 
 ## License

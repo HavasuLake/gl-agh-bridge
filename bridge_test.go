@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/md5"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -35,7 +36,8 @@ type fakeRouter struct {
 	validSid   string
 	logins     int32
 	sidCounter int
-	rejectWith int // status AdGuard uses for a bad session (403 or 302)
+	rejectWith int    // status AdGuard uses for a bad session (403 or 302)
+	hashMethod string // "" (old firmware, md5) or "sha256" (newer firmware)
 
 	lastHeaders http.Header
 	lastBody    string
@@ -54,12 +56,22 @@ func (f *fakeRouter) rpc(w http.ResponseWriter, r *http.Request) {
 	switch req.Method {
 	case "challenge":
 		f.nonce = fmt.Sprintf("nonce-%d", time.Now().UnixNano())
-		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1,
-			"result": map[string]any{"alg": 6, "salt": testSalt, "nonce": f.nonce}})
+		res := map[string]any{"alg": 6, "salt": testSalt, "nonce": f.nonce}
+		if f.hashMethod != "" {
+			res["hash-method"] = f.hashMethod
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": res})
 	case "login":
 		// What the router does: md5(user:crypt(password,salt):nonce) using its shadow entry.
-		want := md5.Sum([]byte("root:" + testShadow + ":" + f.nonce))
-		if req.Params["username"] != "root" || req.Params["hash"] != hex.EncodeToString(want[:]) {
+		var want string
+		if f.hashMethod == "sha256" {
+			sum := sha256.Sum256([]byte("root:" + testShadow + ":" + f.nonce))
+			want = hex.EncodeToString(sum[:])
+		} else {
+			sum := md5.Sum([]byte("root:" + testShadow + ":" + f.nonce))
+			want = hex.EncodeToString(sum[:])
+		}
+		if req.Params["username"] != "root" || req.Params["hash"] != want {
 			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1,
 				"error": map[string]any{"code": -32000, "message": "Access denied"}})
 			return
@@ -471,5 +483,32 @@ func TestRPCRedirectHint(t *testing.T) {
 	_, err := g.Refresh(context.Background(), "")
 	if err == nil || !strings.Contains(err.Error(), "RPC_URL=https://") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestSHA256HashMethod(t *testing.T) {
+	e := newEnv(t, http.StatusForbidden)
+	e.router.hashMethod = "sha256"
+	resp := e.do("GET", "/control/status", "", basic(bridgeUser, bridgePass))
+	body := readAll(t, resp)
+	if resp.StatusCode != 200 || !strings.Contains(body, "v0.107.73") {
+		t.Fatalf("got %d %q", resp.StatusCode, body)
+	}
+}
+
+func TestChallengeHash(t *testing.T) {
+	// Known digests of "abc".
+	for method, want := range map[string]string{
+		"":       "900150983cd24fb0d6963f7d28e17f72",
+		"md5":    "900150983cd24fb0d6963f7d28e17f72",
+		"sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+		"SHA256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+	} {
+		if got, err := challengeHash(method, "abc"); err != nil || got != want {
+			t.Errorf("%q: got %q %v", method, got, err)
+		}
+	}
+	if _, err := challengeHash("sha512", "abc"); err == nil {
+		t.Error("unsupported method accepted")
 	}
 }

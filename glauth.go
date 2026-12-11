@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
@@ -35,9 +36,12 @@ var errLoginBackoff = errors.New("router login failed recently; waiting before r
 //
 // The GL.iNet login is a challenge/response:
 //
-//	challenge(username)            -> alg, salt, nonce
+//	challenge(username)            -> alg, salt, nonce, hash-method
 //	cipher = crypt(password, "$alg$salt$")
-//	login(username, md5(username:cipher:nonce)) -> sid
+//	login(username, H(username:cipher:nonce)) -> sid
+//
+// H is md5 on older firmware and sha256 when the challenge says
+// "hash-method": "sha256" (newer 4.x firmware).
 //
 // crypt(password, "$alg$salt$") is exactly the hash stored in /etc/shadow,
 // so when the bridge runs on the router itself it can answer the challenge
@@ -98,9 +102,10 @@ func (g *GLAuth) Refresh(ctx context.Context, stale string) (string, error) {
 
 func (g *GLAuth) login(ctx context.Context) (string, error) {
 	var ch struct {
-		Alg   int    `json:"alg"`
-		Salt  string `json:"salt"`
-		Nonce string `json:"nonce"`
+		Alg        int    `json:"alg"`
+		Salt       string `json:"salt"`
+		Nonce      string `json:"nonce"`
+		HashMethod string `json:"hash-method"`
 	}
 	if err := g.call(ctx, "challenge", map[string]any{"username": g.user}, &ch); err != nil {
 		return "", fmt.Errorf("challenge: %w", err)
@@ -112,16 +117,23 @@ func (g *GLAuth) login(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if prefix := fmt.Sprintf("$%d$%s$", ch.Alg, ch.Salt); !strings.HasPrefix(stored, prefix) {
+	prefix := fmt.Sprintf("$%d$%s$", ch.Alg, ch.Salt)
+	if strings.HasPrefix(ch.Salt, "$") { // some firmware sends the salt as "$6$abcdefgh"
+		prefix = strings.TrimSuffix(ch.Salt, "$") + "$"
+	}
+	if !strings.HasPrefix(stored, prefix) {
 		return "", fmt.Errorf("the password hash for %s in %s does not match the router's challenge (alg %d)",
 			g.user, g.shadowFile, ch.Alg)
 	}
-	sum := md5.Sum([]byte(g.user + ":" + stored + ":" + ch.Nonce))
+	loginHash, err := challengeHash(ch.HashMethod, g.user+":"+stored+":"+ch.Nonce)
+	if err != nil {
+		return "", err
+	}
 
 	var res struct {
 		Sid string `json:"sid"`
 	}
-	if err := g.call(ctx, "login", map[string]any{"username": g.user, "hash": hex.EncodeToString(sum[:])}, &res); err != nil {
+	if err := g.call(ctx, "login", map[string]any{"username": g.user, "hash": loginHash}, &res); err != nil {
 		return "", fmt.Errorf("login: %w", err)
 	}
 	if res.Sid == "" {
@@ -169,6 +181,20 @@ func (g *GLAuth) call(ctx context.Context, method string, params, out any) error
 		return fmt.Errorf("router returned no result")
 	}
 	return json.Unmarshal(env.Result, out)
+}
+
+// challengeHash applies the digest the router asked for in "hash-method".
+func challengeHash(method, s string) (string, error) {
+	switch strings.ToLower(method) {
+	case "", "md5":
+		sum := md5.Sum([]byte(s))
+		return hex.EncodeToString(sum[:]), nil
+	case "sha256":
+		sum := sha256.Sum256([]byte(s))
+		return hex.EncodeToString(sum[:]), nil
+	default:
+		return "", fmt.Errorf("router asks for unsupported hash-method %q", method)
+	}
 }
 
 // readShadowHash returns the crypt() hash stored for user in a shadow file.
