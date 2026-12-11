@@ -4,7 +4,7 @@ Use standard AdGuard Home apps, such as **AdGuard Home Remote** on iOS, with the
 
 Built for the GL.iNet Flint 2 (GL-MT6000) and other aarch64 GL.iNet routers on firmware 4.x.
 
-> **Status:** early release. The test suite covers the full flow against an emulated router, but it has not yet been verified on many real devices. Run the [self-test](#self-test) after installing, and please open an issue with its output if something does not work.
+> **Status:** tested on a GL.iNet Flint 2 (GL-MT6000) running 4.x firmware that uses the sha256 login challenge; older firmware with md5 logins is supported too. Other aarch64 GL.iNet routers should work but have not been tested yet. Run the [self-test](#self-test) after installing, and please open an issue with its output if something does not work.
 
 ## How it works
 
